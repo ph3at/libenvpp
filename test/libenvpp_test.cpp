@@ -1,4 +1,5 @@
 #include <limits>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -956,31 +957,74 @@ TEST_CASE("Custom environment", "[libenvpp]")
 	}
 }
 
-TEST_CASE_METHOD(int_var_fixture, "Variable IDs can only be copied", "[libenvpp]")
+TEST_CASE_METHOD(int_var_fixture, "Variable IDs can be copied and moved", "[libenvpp]")
 {
 	constexpr auto prefix_name = "LIBENVPP_TESTING";
 
 	auto pre = env::prefix(prefix_name);
 	const auto int_id = pre.register_variable<int>("INT");
 	using id_t = std::remove_cv_t<decltype(int_id)>;
-	static_assert(!std::is_move_constructible_v<id_t>);
-	static_assert(!std::is_move_assignable_v<id_t>);
+	static_assert(std::is_nothrow_move_constructible_v<id_t>);
+	static_assert(std::is_nothrow_move_assignable_v<id_t>);
 	static_assert(std::is_copy_constructible_v<id_t>);
 	static_assert(std::is_copy_assignable_v<id_t>);
+	static_assert(std::is_trivially_copyable_v<id_t>);
 	const auto int_id_copy_constructed = int_id;
 	auto int_id_copy_assigned = int_id;
 	int_id_copy_assigned = int_id_copy_constructed;
+	auto int_id_move_source = int_id;
+	const auto int_id_move_constructed = std::move(int_id_move_source);
+	auto int_id_move_assigned = int_id;
+	int_id_move_assigned = std::move(int_id_move_source);
+	const auto make_id = [&int_id] {
+		auto id = int_id;
+		return id;
+	};
+	const auto int_id_returned = make_id();
 	auto parsed_and_validated_pre = pre.parse_and_validate();
 	CHECK(parsed_and_validated_pre.ok());
-	const auto int_id_val = parsed_and_validated_pre.get(int_id);
-	const auto int_id_copy_constructed_val = parsed_and_validated_pre.get(int_id_copy_constructed);
-	const auto int_id_copy_assigned_val = parsed_and_validated_pre.get(int_id_copy_assigned);
-	REQUIRE(int_id_val.has_value());
-	REQUIRE(int_id_copy_constructed_val.has_value());
-	REQUIRE(int_id_copy_assigned_val.has_value());
-	CHECK(*int_id_val == 42);
-	CHECK(*int_id_copy_constructed_val == 42);
-	CHECK(*int_id_copy_assigned_val == 42);
+	CHECK(parsed_and_validated_pre.get(int_id) == 42);
+	CHECK(parsed_and_validated_pre.get(int_id_copy_constructed) == 42);
+	CHECK(parsed_and_validated_pre.get(int_id_copy_assigned) == 42);
+	CHECK(parsed_and_validated_pre.get(int_id_move_constructed) == 42);
+	CHECK(parsed_and_validated_pre.get(int_id_move_assigned) == 42);
+	CHECK(parsed_and_validated_pre.get(int_id_returned) == 42);
+}
+
+TEST_CASE_METHOD(int_var_fixture, "Classes holding variable IDs can be moved", "[libenvpp]")
+{
+	constexpr auto prefix_name = "LIBENVPP_TESTING";
+
+	auto pre = env::prefix(prefix_name);
+	const auto int_id = pre.register_variable<int>("INT");
+	using id_t = std::remove_cv_t<decltype(int_id)>;
+
+	struct named_id {
+		id_t id;
+		std::string name;
+	};
+	static_assert(std::is_nothrow_move_constructible_v<named_id>);
+	static_assert(std::is_nothrow_move_assignable_v<named_id>);
+
+	struct owning_id {
+		id_t id;
+		std::unique_ptr<int> data;
+	};
+	static_assert(std::is_move_constructible_v<owning_id>);
+	static_assert(std::is_move_assignable_v<owning_id>);
+
+	auto named_source = named_id{int_id, "INT"};
+	const auto named = std::move(named_source);
+
+	auto owning_source = owning_id{int_id, std::make_unique<int>(1)};
+	const auto owning = std::move(owning_source);
+
+	auto parsed_and_validated_pre = pre.parse_and_validate();
+	CHECK(parsed_and_validated_pre.ok());
+	CHECK(named.name == "INT");
+	CHECK(*owning.data == 1);
+	CHECK(parsed_and_validated_pre.get(named.id) == 42);
+	CHECK(parsed_and_validated_pre.get(owning.id) == 42);
 }
 
 TEST_CASE("Empty prefix name throws", "[libenvpp]")
