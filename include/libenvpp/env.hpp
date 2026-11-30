@@ -80,10 +80,10 @@ class variable_id {
   public:
 	variable_id() = delete;
 	variable_id(const variable_id&) = default;
-	variable_id(variable_id&&) = delete;
+	variable_id(variable_id&&) = default;
 
 	variable_id& operator=(const variable_id&) = default;
-	variable_id& operator=(variable_id&&) = delete;
+	variable_id& operator=(variable_id&&) = default;
 
 	[[nodiscard]] bool operator==(const std::size_t rhs) const noexcept { return m_idx == rhs; }
 	[[nodiscard]] bool operator!=(const std::size_t rhs) const noexcept { return !(*this == rhs); }
